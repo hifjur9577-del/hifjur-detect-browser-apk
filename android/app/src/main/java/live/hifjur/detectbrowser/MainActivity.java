@@ -6,7 +6,9 @@ import android.app.DownloadManager;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.content.Intent;
 import android.net.Uri;
+import android.webkit.ValueCallback;
 import android.os.Bundle;
 import android.os.Environment;
 import android.view.Gravity;
@@ -40,6 +42,8 @@ public class MainActivity extends Activity {
     private Button detectBtn;
     private ProgressBar progress;
     private final LinkedHashSet<String> media = new LinkedHashSet<>();
+    private ValueCallback<Uri[]> fileCallback;
+    private static final int FILE_REQ = 1001;
 
     private static final String[] EXT = {".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac",
             ".mp4", ".webm", ".mkv", ".mov", ".m3u8"};
@@ -133,6 +137,24 @@ public class MainActivity extends Activity {
             public void onProgressChanged(WebView view, int p) {
                 progress.setProgress(p);
                 progress.setVisibility(p >= 100 ? View.GONE : View.VISIBLE);
+            }
+
+            @Override
+            public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback,
+                                             FileChooserParams params) {
+                if (fileCallback != null) fileCallback.onReceiveValue(null);
+                fileCallback = callback;
+                Intent intent = params.createIntent();
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                try {
+                    startActivityForResult(intent, FILE_REQ);
+                } catch (Exception e) {
+                    Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
+                    fallback.setType("*/*");
+                    fallback.addCategory(Intent.CATEGORY_OPENABLE);
+                    startActivityForResult(Intent.createChooser(fallback, "File beche nao"), FILE_REQ);
+                }
+                return true;
             }
         });
 
@@ -268,6 +290,16 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Download shuru: " + name, Toast.LENGTH_LONG).show();
         } catch (Exception e) {
             Toast.makeText(this, "Download hoy nai: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == FILE_REQ && fileCallback != null) {
+            Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            fileCallback.onReceiveValue(result);
+            fileCallback = null;
         }
     }
 
