@@ -2,10 +2,17 @@ package live.hifjur.detectbrowser;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.ActivityManager;
 import android.app.DownloadManager;
+import android.graphics.BitmapFactory;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.ShortcutInfo;
+import android.content.pm.ShortcutManager;
+import android.graphics.drawable.Icon;
+import android.os.Build;
+import android.webkit.MimeTypeMap;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -58,6 +65,7 @@ public class MainActivity extends Activity {
     private int active = 0;
     private boolean multiProfile = false;
     private int cloneCounter = 0;
+    private int dedicatedCloneId = 0; // >0 = this window is Clone N (separate home-screen icon)
 
     private FrameLayout frame;
     private EditText address;
@@ -154,13 +162,26 @@ public class MainActivity extends Activity {
             return false;
         });
         tabsBtn.setOnClickListener(v -> showTabs());
-        tabsBtn.setOnLongClickListener(v -> { newCloneTab(false); return true; });
+        tabsBtn.setOnLongClickListener(v -> { createCloneShortcut(); return true; });
 
-        restoreTabs();
-        if (tabs.isEmpty()) {
-            String start = getIntent() != null ? getIntent().getDataString() : null;
-            addTab("Normal", null, false,
-                    start != null && start.startsWith("http") ? start : "https://yinso.ai/");
+        dedicatedCloneId = getIntent() != null ? getIntent().getIntExtra("clone_id", 0) : 0;
+        if (dedicatedCloneId > 0) {
+            // Separate Clone N browser (own home-screen icon + own profile/task)
+            setTitle("Clone " + dedicatedCloneId);
+            try { setTaskDescription(new ActivityManager.TaskDescription(
+                    "Clone " + dedicatedCloneId,
+                    BitmapFactory.decodeResource(getResources(), R.mipmap.ic_launcher))); }
+            catch (Exception ignored) {}
+            String savedUrl = getSharedPreferences("clones", MODE_PRIVATE)
+                    .getString("url_" + dedicatedCloneId, "https://yinso.ai/");
+            addTab("Clone " + dedicatedCloneId, "clone_" + dedicatedCloneId, false, savedUrl);
+        } else {
+            restoreTabs();
+            if (tabs.isEmpty()) {
+                String start = getIntent() != null ? getIntent().getDataString() : null;
+                addTab("Normal", null, false,
+                        start != null && start.startsWith("http") ? start : "https://yinso.ai/");
+            }
         }
         switchTo(0);
         handleModeIntent(getIntent());
@@ -173,7 +194,14 @@ public class MainActivity extends Activity {
     private void handleModeIntent(Intent intent) {
         if (intent == null) return;
         String mode = intent.getStringExtra("mode");
-        if ("clone".equals(mode)) newCloneTab(false);
+        if ("test_upload".equals(mode)) {
+            cur().web.loadDataWithBaseURL(null,
+                "<html><body><h2>Upload test</h2><input id=f type=file accept='audio/*'></body></html>",
+                "text/html", "utf-8", null);
+            cur().web.postDelayed(() -> cur().web.evaluateJavascript(
+                "document.getElementById('f').click()", null), 1500);
+        }
+        else if ("clone".equals(mode)) createCloneShortcut();
         else if ("incognito".equals(mode)) newCloneTab(true);
         intent.removeExtra("mode");
     }
@@ -182,7 +210,56 @@ public class MainActivity extends Activity {
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        int cid = intent.getIntExtra("clone_id", 0);
+        if (cid > 0 && cid != dedicatedCloneId) {
+            // Open that clone as its own tab/profile in this window if reused
+            for (int i = 0; i < tabs.size(); i++) {
+                if (("clone_" + cid).equals(tabs.get(i).profileName)) { switchTo(i); return; }
+            }
+            String savedUrl = getSharedPreferences("clones", MODE_PRIVATE)
+                    .getString("url_" + cid, "https://yinso.ai/");
+            addTab("Clone " + cid, "clone_" + cid, false, savedUrl);
+            switchTo(tabs.size() - 1);
+            return;
+        }
         handleModeIntent(intent);
+    }
+
+    // ---------- Clone home-screen icons (Clone 1, Clone 2, ... unlimited) ----------
+    private void createCloneShortcut() {
+        SharedPreferences sp = getSharedPreferences("clones", MODE_PRIVATE);
+        int n = sp.getInt("counter", 0) + 1;
+        sp.edit().putInt("counter", n).apply();
+        cloneCounter = Math.max(cloneCounter, n);
+        String label = "Clone " + n;
+        boolean pinned = false;
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                ShortcutManager sm = getSystemService(ShortcutManager.class);
+                if (sm != null && sm.isRequestPinShortcutSupported()) {
+                    Intent launch = new Intent(this, MainActivity.class);
+                    launch.setAction(Intent.ACTION_VIEW);
+                    launch.putExtra("clone_id", n);
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                            | Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                            | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    ShortcutInfo info = new ShortcutInfo.Builder(this, "clone_" + n)
+                            .setShortLabel(label)
+                            .setLongLabel(label + " — alada browser, alada account")
+                            .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+                            .setIntent(launch)
+                            .build();
+                    pinned = sm.requestPinShortcut(info, null);
+                }
+            } catch (Exception ignored) {}
+        }
+        // Open the new clone right away too (own profile), icon stays on home screen
+        addTab(label, "clone_" + n, false, "https://yinso.ai/");
+        switchTo(tabs.size() - 1);
+        Toast.makeText(this, pinned
+                        ? label + " home screen-e jog korte chaile OK/Add tap koro — pore icon theke alada browser khulbe"
+                        : label + " khulse. Home screen icon-er jonno launcher support lage (Android 8+)",
+                Toast.LENGTH_LONG).show();
     }
 
     // ---------- Tabs ----------
@@ -257,7 +334,7 @@ public class MainActivity extends Activity {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         Button bNormal = new Button(this); bNormal.setText("＋ Normal");
-        Button bClone = new Button(this); bClone.setText("＋ Clone");
+        Button bClone = new Button(this); bClone.setText("＋ Clone icon");
         Button bIncog = new Button(this); bIncog.setText("🕶 Incognito");
         row.addView(bNormal, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         row.addView(bClone, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -272,7 +349,7 @@ public class MainActivity extends Activity {
         bNormal.setOnClickListener(v -> { dlg.dismiss();
             addTab("Normal " + (tabs.size() + 1), null, false, "https://yinso.ai/");
             switchTo(tabs.size() - 1); });
-        bClone.setOnClickListener(v -> { dlg.dismiss(); newCloneTab(false); });
+        bClone.setOnClickListener(v -> { dlg.dismiss(); createCloneShortcut(); });
         bIncog.setOnClickListener(v -> { dlg.dismiss(); newCloneTab(true); });
         list.setOnItemClickListener((p, v, pos, id) -> { dlg.dismiss(); switchTo(pos); });
         list.setOnItemLongClickListener((p, v, pos, id) -> {
@@ -298,6 +375,16 @@ public class MainActivity extends Activity {
     }
 
     private void saveTabs() {
+        if (dedicatedCloneId > 0) {
+            try {
+                if (!tabs.isEmpty()) {
+                    String u = tabs.get(0).web.getUrl();
+                    if (u != null) getSharedPreferences("clones", MODE_PRIVATE).edit()
+                            .putString("url_" + dedicatedCloneId, u).apply();
+                }
+            } catch (Exception ignored) {}
+            return;
+        }
         try {
             SharedPreferences sp = getSharedPreferences("tabs", MODE_PRIVATE);
             StringBuilder sb = new StringBuilder();
@@ -340,6 +427,8 @@ public class MainActivity extends Activity {
         s.setBuiltInZoomControls(true);
         s.setDisplayZoomControls(false);
         s.setSupportMultipleWindows(false);
+        s.setAllowFileAccess(true);
+        s.setAllowContentAccess(true);
         s.setUserAgentString(s.getUserAgentString().replace("; wv", ""));
         if (t.incognito) {
             s.setCacheMode(WebSettings.LOAD_NO_CACHE);
@@ -362,16 +451,50 @@ public class MainActivity extends Activity {
                                              FileChooserParams params) {
                 if (fileCallback != null) fileCallback.onReceiveValue(null);
                 fileCallback = callback;
-                Intent intent = params.createIntent();
-                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                // Robust chooser: ACTION_OPEN_DOCUMENT */* (Vivo/OEM file managers
+                // often refuse narrow audio/* GET_CONTENT intents, so upload never opened)
+                ArrayList<String> mimes = new ArrayList<>();
                 try {
-                    startActivityForResult(intent, FILE_REQ);
-                } catch (Exception e) {
-                    Intent fallback = new Intent(Intent.ACTION_GET_CONTENT);
-                    fallback.setType("*/*");
-                    fallback.addCategory(Intent.CATEGORY_OPENABLE);
-                    startActivityForResult(Intent.createChooser(fallback, "File beche nao"), FILE_REQ);
+                    String[] accept = params.getAcceptTypes();
+                    if (accept != null) for (String a : accept) {
+                        if (a == null) continue;
+                        a = a.trim().toLowerCase(Locale.US);
+                        if (a.isEmpty()) continue;
+                        if (a.startsWith(".")) {
+                            String m = MimeTypeMap.getSingleton()
+                                    .getMimeTypeFromExtension(a.substring(1));
+                            if (m != null) mimes.add(m);
+                        } else if (a.contains("/")) mimes.add(a);
+                    }
+                } catch (Exception ignored) {}
+                boolean multiple = params.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                Intent[] tries = new Intent[3];
+                Intent open = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                open.addCategory(Intent.CATEGORY_OPENABLE);
+                open.setType("*/*");
+                if (!mimes.isEmpty())
+                    open.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
+                if (multiple) open.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                tries[0] = open;
+                Intent get = new Intent(Intent.ACTION_GET_CONTENT);
+                get.addCategory(Intent.CATEGORY_OPENABLE);
+                get.setType("*/*");
+                if (!mimes.isEmpty())
+                    get.putExtra(Intent.EXTRA_MIME_TYPES, mimes.toArray(new String[0]));
+                if (multiple) get.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                tries[1] = Intent.createChooser(get, "Audio/file beche nao");
+                Intent any = new Intent(Intent.ACTION_GET_CONTENT);
+                any.addCategory(Intent.CATEGORY_OPENABLE);
+                any.setType("*/*");
+                tries[2] = Intent.createChooser(any, "Audio/file beche nao");
+                for (Intent it : tries) {
+                    try { startActivityForResult(it, FILE_REQ); return true; }
+                    catch (Exception ignored) {}
                 }
+                fileCallback = null;
+                callback.onReceiveValue(null);
+                Toast.makeText(MainActivity.this, "File manager khula jay nai", Toast.LENGTH_LONG).show();
                 return true;
             }
         });
@@ -510,6 +633,19 @@ public class MainActivity extends Activity {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == FILE_REQ && fileCallback != null) {
             Uri[] result = WebChromeClient.FileChooserParams.parseResult(resultCode, data);
+            if ((result == null || result.length == 0) && resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                    result = new Uri[data.getClipData().getItemCount()];
+                    for (int i = 0; i < result.length; i++)
+                        result[i] = data.getClipData().getItemAt(i).getUri();
+                } else if (data.getData() != null) {
+                    result = new Uri[]{data.getData()};
+                }
+            }
+            if (result != null) for (Uri u : result) {
+                try { getContentResolver().takePersistableUriPermission(u,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
+            }
             fileCallback.onReceiveValue(result);
             fileCallback = null;
         }

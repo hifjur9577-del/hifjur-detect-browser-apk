@@ -40,9 +40,23 @@ jobs:
             sleep 12
             adb shell dumpsys activity activities | grep -A2 -i detectbrowser | head -20
             adb exec-out screencap -p > screenshot.png
-            ls -la screenshot.png
+            # Upload chooser test: file input must open system picker
+            adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode test_upload
+            sleep 6
+            adb shell dumpsys activity activities | grep -i -E "documentsui|filepicker|chooser|detectbrowser" | head -20
+            adb exec-out screencap -p > screenshot-upload.png
+            adb shell input keyevent 4
+            sleep 2
+            # Clone pin-shortcut test: dialog for Clone 1 home-screen icon
+            adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode clone
+            sleep 6
+            adb exec-out screencap -p > screenshot-clone.png
+            ls -la screenshot*.png
       - uses: actions/upload-artifact@v4
         with:
           name: emulator-screenshot
-          path: screenshot.png
+          path: |
+            screenshot.png
+            screenshot-upload.png
+            screenshot-clone.png
           if-no-files-found: warn
