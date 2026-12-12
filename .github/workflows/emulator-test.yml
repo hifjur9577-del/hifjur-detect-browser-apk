@@ -53,6 +53,10 @@ jobs:
             adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode clone
             sleep 6
             adb exec-out screencap -p > screenshot-clone.png
+            adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode test_blob
+            sleep 20
+            adb shell ls -la /sdcard/Download/ | grep -i -E "blob-test" || echo "NO_BLOB_DOWNLOAD"
+            adb logcat -d | grep -i HifjurDetect | tail -5 || true
             adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode test_download
             sleep 25
             adb shell ls -la /sdcard/Download/ | grep -i -E "soundhelix|mp3" || echo "NO_DOWNLOAD_FOUND"

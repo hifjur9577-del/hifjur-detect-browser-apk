@@ -81,9 +81,40 @@ public class MainActivity extends Activity {
     private ProgressBar progress;
     private ValueCallback<Uri[]> fileCallback;
     private static final int FILE_REQ = 1001;
-    private static final String[] EXT = {".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac"};
+    private static final String[] EXT = {".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac", ".opus"};
+    private OutputStream chunkOut; private String chunkName; private long chunkBytes;
 
     private Tab cur() { return tabs.get(active); }
+
+    // v1.6 detection hooks: Alyven-style players often have NO .mp3 request —
+    // audio arrives as fetch/XHR blob, WebAudio decodeAudioData, or MediaSource
+    // (MSE/HLS) chunks. Hook all of those + createObjectURL + performance entries,
+    // keep the actual Blob in-page so download works even if the URL is revoked.
+    private static final String HOOK_JS =
+        "(function(){if(window.__hifjurHook)return;window.__hifjurHook=1;" +
+        "window.__hifjurStore=window.__hifjurStore||{};" +
+        "function rep(u){try{if(u&&window.HifjurDetect)HifjurDetect.onAudio(''+u)}catch(e){}}" +
+        "function isAudioUrl(u){u=(''+u).toLowerCase();return /\\.(mp3|m4a|wav|ogg|aac|flac|opus)(\\?|#|$)/.test(u)||((/audio|song|music|track|stream/.test(u))&&(/mp3|format=|type=audio|\\.m4a/.test(u)));}" +
+        "try{var cou=URL.createObjectURL.bind(URL);URL.createObjectURL=function(o){var u=cou(o);try{if(o instanceof Blob&&o.size>10000){window.__hifjurStore[u]=o;if(o.type.indexOf('audio')===0)rep(u);}}catch(e){}return u;};}catch(e){}" +
+        "try{var OA=window.Audio;window.Audio=function(src){var a=new OA(src);if(src){try{rep(new URL(src,location.href).href)}catch(e){rep(src)}}return a;};}catch(e){}" +
+        "['play','loadedmetadata','canplay'].forEach(function(ev){document.addEventListener(ev,function(e){var x=e.target;if(x&&(x.tagName==='AUDIO'||x.tagName==='VIDEO')&&x.currentSrc)rep(x.currentSrc);},true);});" +
+        "try{var of=window.fetch;window.fetch=function(input,init){var url=(typeof input==='string')?input:(input&&input.url);return of.apply(this,arguments).then(function(r){try{var ct=(r.headers.get('content-type')||'').toLowerCase();if(ct.indexOf('audio/')===0||isAudioUrl(url)){r.clone().blob().then(function(b){if(b.size>10000){var k='stored:'+url;window.__hifjurStore[k]=b;rep(k);}}).catch(function(){});}}catch(e){}return r;});};}catch(e){}" +
+        "try{var xo=XMLHttpRequest.prototype.open,xs=XMLHttpRequest.prototype.send;" +
+        "XMLHttpRequest.prototype.open=function(m,u){this.__hurl=u;return xo.apply(this,arguments);};" +
+        "XMLHttpRequest.prototype.send=function(){var x=this;x.addEventListener('load',function(){try{var ct=(x.getResponseHeader('content-type')||'').toLowerCase();if(ct.indexOf('audio/')===0||isAudioUrl(x.__hurl)){var b=null;if(x.response instanceof Blob)b=x.response;else if(x.response instanceof ArrayBuffer)b=new Blob([x.response],{type:ct||'audio/mpeg'});if(b&&b.size>10000){var k='stored:'+x.__hurl;window.__hifjurStore[k]=b;rep(k);}}}catch(e){}});return xs.apply(this,arguments);};}catch(e){}" +
+        "try{if(window.MediaSource){var oms=MediaSource.prototype.addSourceBuffer;MediaSource.prototype.addSourceBuffer=function(mime){var sb=oms.call(this,mime);try{if((''+mime).indexOf('audio')>=0){sb.__hc=[];var oa=sb.appendBuffer.bind(sb);sb.appendBuffer=function(d){try{var u=(d instanceof ArrayBuffer)?new Uint8Array(d):new Uint8Array(d.buffer,d.byteOffset,d.byteLength);sb.__hc.push(u.slice());var tot=0;sb.__hc.forEach(function(c){tot+=c.length});if(tot>50000){window.__hifjurStore['mse:audio']=new Blob(sb.__hc,{type:'audio/mp4'});rep('mse:audio');}}catch(e){}return oa(d);};}}catch(e){}return sb;};}}catch(e){}" +
+        "try{var AC=window.AudioContext||window.webkitAudioContext;if(AC){var od=AC.prototype.decodeAudioData;AC.prototype.decodeAudioData=function(buf){try{if(buf&&buf.byteLength>50000){window.__hifjurStore['webaudio:audio']=new Blob([buf.slice(0)],{type:'audio/mpeg'});rep('webaudio:audio');}}catch(e){}return od.apply(this,arguments);};}}catch(e){}" +
+        "try{var po=new PerformanceObserver(function(l){l.getEntries().forEach(function(en){if(en.initiatorType==='audio'||isAudioUrl(en.name))rep(en.name);});});po.observe({entryTypes:['resource']});}catch(e){}" +
+        "window.__hifjurScan=function(){var f=null;document.querySelectorAll('audio,video').forEach(function(x){if(x.currentSrc)f=x.currentSrc;});" +
+        "if(!f){try{performance.getEntriesByType('resource').forEach(function(en){if(en.initiatorType==='audio'||isAudioUrl(en.name))f=en.name;});}catch(e){}}" +
+        "if(!f){var ks=Object.keys(window.__hifjurStore||{});if(ks.length)f=ks[ks.length-1];}" +
+        "if(f)rep(f);return f||'';};" +
+        "window.__hifjurDownloadStored=function(key,name){function send(blob){blob.arrayBuffer().then(function(ab){var u=new Uint8Array(ab);var CH=262144;var tot=Math.ceil(u.length/CH);if(!tot){HifjurDetect.onBlobError('empty file');return;}" +
+        "for(var i=0;i<tot;i++){var str='';var part=u.subarray(i*CH,(i+1)*CH);for(var j=0;j<part.length;j+=8192)str+=String.fromCharCode.apply(null,part.subarray(j,j+8192));HifjurDetect.onBlobChunk(name,btoa(str),i===tot-1);}}).catch(function(e){HifjurDetect.onBlobError(''+e)});}" +
+        "var b=window.__hifjurStore[key];if(b){send(b);return;}" +
+        "fetch(key).then(function(r){return r.blob()}).then(send).catch(function(e){HifjurDetect.onBlobError(''+e)});};" +
+        "})();";
+
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -214,6 +245,25 @@ public class MainActivity extends Activity {
         }
         else if ("test_download".equals(mode)) {
             download(cur(), "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3", "audio/mpeg");
+        }
+        else if ("test_blob".equals(mode)) {
+            // Blob-audio detect+download test: make a WAV blob in-page (no .mp3
+            // request at all, like Alyven), play it, then download via stored blob.
+            cur().web.loadDataWithBaseURL("https://example.com/",
+                "<html><body><h2>Blob test</h2><script>" +
+                "var sr=44100,n=sr*2,buf=new ArrayBuffer(44+n*2),v=new DataView(buf);" +
+                "function ws(o,s){for(var i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))}" +
+                "ws(0,'RIFF');v.setUint32(4,36+n*2,true);ws(8,'WAVEfmt ');v.setUint32(16,16,true);" +
+                "v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);" +
+                "v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);" +
+                "ws(36,'data');v.setUint32(40,n*2,true);" +
+                "for(var i=0;i<n;i++)v.setInt16(44+i*2,Math.sin(i/20)*12000,true);" +
+                "var b=new Blob([buf],{type:'audio/wav'});var u=URL.createObjectURL(b);" +
+                "var a=new Audio(u);a.play();" +
+                "setTimeout(function(){if(window.__hifjurScan)__hifjurScan();" +
+                "if(window.__hifjurDownloadStored)__hifjurDownloadStored(u,'hifjur-blob-test.wav');},3500);" +
+                "</" + "script></body></html>",
+                "text/html", "utf-8", null);
         }
         else if ("clone".equals(mode)) createCloneShortcut();
         else if ("incognito".equals(mode)) newCloneTab(true);
@@ -515,7 +565,34 @@ public class MainActivity extends Activity {
 
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface
-            public void onAudio(String url) { maybeMedia(t, url); }
+            public void onAudio(String url) {
+                android.util.Log.i("HifjurDetect", "audio=" + url);
+                maybeMedia(t, url);
+            }
+            @JavascriptInterface
+            public synchronized void onBlobChunk(String name, String b64, boolean last) {
+                try {
+                    if (chunkOut == null || !name.equals(chunkName)) {
+                        chunkName = name; chunkBytes = 0;
+                        chunkOut = openDownloadStream(name, "audio/mpeg");
+                    }
+                    byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+                    chunkOut.write(bytes); chunkBytes += bytes.length;
+                    if (last) {
+                        chunkOut.flush(); chunkOut.close(); chunkOut = null;
+                        finishDownload(name, chunkBytes);
+                        final long done = chunkBytes;
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                            "Download hoise: Downloads/" + name + " (" + (done / 1024) + " KB)",
+                            Toast.LENGTH_LONG).show());
+                    }
+                } catch (Exception e) {
+                    try { if (chunkOut != null) chunkOut.close(); } catch (Exception ignored) {}
+                    chunkOut = null;
+                    runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                        "Download hoy nai: " + e.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }
             @JavascriptInterface
             public void onBlobData(String name, String dataUrl) { saveDataUrl(name, dataUrl); }
             @JavascriptInterface
@@ -530,6 +607,17 @@ public class MainActivity extends Activity {
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 String url = req.getUrl() == null ? "" : req.getUrl().toString();
                 maybeMedia(t, url);
+                try {
+                    java.util.Map<String, String> h = req.getRequestHeaders();
+                    String dest = h.get("Sec-Fetch-Dest");
+                    String accept = h.get("Accept");
+                    if ("audio".equals(dest) || (accept != null && accept.contains("audio/"))) {
+                        if (!url.isEmpty() && !url.equals(t.currentAudio)) {
+                            t.currentAudio = url;
+                            runOnUiThread(() -> { if (tabs.indexOf(t) == active) updateBadge(); });
+                        }
+                    }
+                } catch (Exception ignored) {}
                 return null;
             }
 
@@ -542,9 +630,16 @@ public class MainActivity extends Activity {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap fav) {
                 t.currentAudio = null;
+                view.evaluateJavascript(HOOK_JS, null);
                 runOnUiThread(() -> {
                     if (tabs.indexOf(t) == active) { address.setText(url); updateBadge(); }
                 });
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                // SPA hash route change (alyvenmusic #generator): hooks may be gone
+                view.evaluateJavascript(HOOK_JS, null);
             }
 
             @Override
@@ -552,11 +647,7 @@ public class MainActivity extends Activity {
                 if (tabs.indexOf(t) == active) address.setText(url);
                 t.cookies.flush();
                 saveTabs();
-                view.evaluateJavascript(
-                    "(function(){if(window.__hifjurHook)return;window.__hifjurHook=1;" +
-                    "document.addEventListener('play',function(e){var x=e.target;" +
-                    "if(x&&x.tagName==='AUDIO'&&x.currentSrc&&window.HifjurDetect)" +
-                    "HifjurDetect.onAudio(x.currentSrc);},true);})();", null);
+                view.evaluateJavascript(HOOK_JS, null);
             }
         });
 
@@ -594,7 +685,9 @@ public class MainActivity extends Activity {
 
     private void maybeMedia(Tab t, String url) {
         if (url == null) return;
-        if (url.startsWith("blob:") || url.startsWith("data:audio")) {
+        if (url.startsWith("blob:") || url.startsWith("data:audio")
+                || url.startsWith("stored:") || url.startsWith("mse:")
+                || url.startsWith("webaudio:")) {
             t.currentAudio = url;
             runOnUiThread(() -> { if (tabs.indexOf(t) == active) updateBadge(); });
             return;
@@ -602,8 +695,12 @@ public class MainActivity extends Activity {
         String low = url.toLowerCase(Locale.US);
         int q = low.indexOf('?');
         String path = q >= 0 ? low.substring(0, q) : low;
+        boolean pattern = (low.contains("/audio/") || low.contains("format=mp3")
+                || low.contains("type=audio") || low.contains(".mp3"))
+                && !path.endsWith(".jpg") && !path.endsWith(".png")
+                && !path.endsWith(".js") && !path.endsWith(".css");
         for (String e : EXT) {
-            if (path.endsWith(e)) {
+            if (path.endsWith(e) || pattern) {
                 if (!url.equals(t.currentAudio)) {
                     t.currentAudio = url;
                     runOnUiThread(() -> { if (tabs.indexOf(t) == active) updateBadge(); });
@@ -621,13 +718,20 @@ public class MainActivity extends Activity {
 
     private void showMediaList() {
         Tab t = cur();
+        // Scan page first (audio element / performance / stored blob) in case
+        // the hook was injected after the song already started (SPA players).
+        t.web.evaluateJavascript(HOOK_JS + ";window.__hifjurScan&&window.__hifjurScan()", null);
+        t.web.postDelayed(() -> showMediaListNow(t), 450);
+    }
+
+    private void showMediaListNow(Tab t) {
         String url = t.currentAudio;
         if (url == null) {
             Toast.makeText(this, "Ekhono gaan detect hoy nai — gaan bajao, tarpor abar tap koro",
                     Toast.LENGTH_LONG).show();
             return;
         }
-        String name = URLUtil.guessFileName(url, null, null);
+        String name = displayName(url);
         new AlertDialog.Builder(this)
                 .setTitle("Audio download (1)")
                 .setItems(new String[]{name}, (d, which) -> download(t, url, null))
@@ -635,20 +739,30 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    private String displayName(String url) {
+        if (url.startsWith("stored:")) return URLUtil.guessFileName(url.substring(7), null, null);
+        if (url.startsWith("mse:")) return "audio-" + System.currentTimeMillis() + ".m4a";
+        if (url.startsWith("webaudio:") || url.startsWith("blob:"))
+            return "audio-" + System.currentTimeMillis() + ".mp3";
+        return URLUtil.guessFileName(url, null, null);
+    }
+
     private void download(Tab t, String url, String mime) {
         // v1.5: in-app downloader. DownloadManager silently failed on Yinso/CDN
         // (no Referer, signed-URL/redirect + notification issues) — fetch ourselves
         // with the tab's cookies/UA/Referer, show progress, save to Downloads.
-        if (url.startsWith("blob:") || url.startsWith("data:")) {
-            String name = "audio-" + System.currentTimeMillis() + ".mp3";
+        if (url.startsWith("blob:") || url.startsWith("data:")
+                || url.startsWith("stored:") || url.startsWith("mse:")
+                || url.startsWith("webaudio:")) {
+            String name = displayName(url);
+            if (!name.contains(".")) name = name + ".mp3";
             if (url.startsWith("data:")) { saveDataUrl(name, url); return; }
             Toast.makeText(this, "Download shuru...", Toast.LENGTH_SHORT).show();
-            t.web.evaluateJavascript(
-                "(function(){fetch(" + org.json.JSONObject.quote(url) + ")" +
-                ".then(r=>r.blob()).then(b=>{var fr=new FileReader();" +
-                "fr.onload=function(){HifjurDetect.onBlobData('" + name + "',fr.result)};" +
-                "fr.onerror=function(){HifjurDetect.onBlobError('blob read fail')};" +
-                "fr.readAsDataURL(b)}).catch(e=>HifjurDetect.onBlobError(''+e))})();", null);
+            // Use the Blob kept in-page by the hooks (chunked base64 bridge);
+            // falls back to fetch(blob:) inside the page if not stored.
+            t.web.evaluateJavascript(HOOK_JS + ";window.__hifjurDownloadStored("
+                + org.json.JSONObject.quote(url) + ","
+                + org.json.JSONObject.quote(name) + ")", null);
             return;
         }
         String pageUrl = t.web.getUrl();
