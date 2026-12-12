@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_clone_short">＋ Clone Browser</string>
+    <string name="shortcut_clone_long">Notun Clone Browser tab (alada account)</string>
+    <string name="shortcut_incog_short">🕶 Incognito</string>
+    <string name="shortcut_incog_long">Notun Incognito tab (bondho korle muche jabe)</string>
+</resources>
