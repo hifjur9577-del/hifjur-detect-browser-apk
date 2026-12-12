@@ -57,6 +57,10 @@ jobs:
             sleep 20
             adb shell ls -la /sdcard/Download/ | grep -i -E "blob-test" || echo "NO_BLOB_DOWNLOAD"
             adb logcat -d | grep -i HifjurDetect | tail -5 || true
+            adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode test_alyven
+            sleep 20
+            adb shell ls -la /sdcard/Download/ | grep -i -E "alyven-test" || echo "NO_ALYVEN_DOWNLOAD"
+            adb logcat -d | grep -i HifjurDetect | tail -5 || true
             adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode test_download
             sleep 25
             adb shell ls -la /sdcard/Download/ | grep -i -E "soundhelix|mp3" || echo "NO_DOWNLOAD_FOUND"

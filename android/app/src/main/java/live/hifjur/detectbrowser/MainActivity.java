@@ -65,6 +65,7 @@ public class MainActivity extends Activity {
         String profileName;   // null = default profile
         boolean incognito;
         volatile String currentAudio = null;
+        final java.util.ArrayDeque<String> debugReq = new java.util.ArrayDeque<>();
         CookieManager cookies;
     }
 
@@ -98,12 +99,14 @@ public class MainActivity extends Activity {
         "try{var cou=URL.createObjectURL.bind(URL);URL.createObjectURL=function(o){var u=cou(o);try{if(o instanceof Blob&&o.size>10000){window.__hifjurStore[u]=o;if(o.type.indexOf('audio')===0)rep(u);}}catch(e){}return u;};}catch(e){}" +
         "try{var OA=window.Audio;window.Audio=function(src){var a=new OA(src);if(src){try{rep(new URL(src,location.href).href)}catch(e){rep(src)}}return a;};}catch(e){}" +
         "['play','loadedmetadata','canplay'].forEach(function(ev){document.addEventListener(ev,function(e){var x=e.target;if(x&&(x.tagName==='AUDIO'||x.tagName==='VIDEO')&&x.currentSrc)rep(x.currentSrc);},true);});" +
-        "try{var of=window.fetch;window.fetch=function(input,init){var url=(typeof input==='string')?input:(input&&input.url);return of.apply(this,arguments).then(function(r){try{var ct=(r.headers.get('content-type')||'').toLowerCase();if(ct.indexOf('audio/')===0||isAudioUrl(url)){r.clone().blob().then(function(b){if(b.size>10000){var k='stored:'+url;window.__hifjurStore[k]=b;rep(k);}}).catch(function(){});}}catch(e){}return r;});};}catch(e){}" +
+        "try{var of=window.fetch;window.fetch=function(input,init){var url=(typeof input==='string')?input:(input&&input.url);return of.apply(this,arguments).then(function(r){try{var ct=(r.headers.get('content-type')||'').toLowerCase();if(ct.indexOf('audio/')===0||ct.indexOf('video/')===0||ct.indexOf('octet-stream')>=0||isAudioUrl(url)){r.clone().blob().then(function(b){if(b.size>200000||(b.size>10000&&ct.indexOf('audio/')===0)){var k='stored:'+url;window.__hifjurStore[k]=b;rep(k);}}).catch(function(){});}}catch(e){}return r;});};}catch(e){}" +
         "try{var xo=XMLHttpRequest.prototype.open,xs=XMLHttpRequest.prototype.send;" +
         "XMLHttpRequest.prototype.open=function(m,u){this.__hurl=u;return xo.apply(this,arguments);};" +
-        "XMLHttpRequest.prototype.send=function(){var x=this;x.addEventListener('load',function(){try{var ct=(x.getResponseHeader('content-type')||'').toLowerCase();if(ct.indexOf('audio/')===0||isAudioUrl(x.__hurl)){var b=null;if(x.response instanceof Blob)b=x.response;else if(x.response instanceof ArrayBuffer)b=new Blob([x.response],{type:ct||'audio/mpeg'});if(b&&b.size>10000){var k='stored:'+x.__hurl;window.__hifjurStore[k]=b;rep(k);}}}catch(e){}});return xs.apply(this,arguments);};}catch(e){}" +
+        "XMLHttpRequest.prototype.send=function(){var x=this;x.addEventListener('load',function(){try{var ct=(x.getResponseHeader('content-type')||'').toLowerCase();if(ct.indexOf('audio/')===0||ct.indexOf('octet-stream')>=0||isAudioUrl(x.__hurl)){var b=null;if(x.response instanceof Blob)b=x.response;else if(x.response instanceof ArrayBuffer)b=new Blob([x.response],{type:ct||'audio/mpeg'});if(b&&(b.size>200000||(b.size>10000&&ct.indexOf('audio/')===0))){var k='stored:'+x.__hurl;window.__hifjurStore[k]=b;rep(k);}}}catch(e){}});return xs.apply(this,arguments);};}catch(e){}" +
         "try{if(window.MediaSource){var oms=MediaSource.prototype.addSourceBuffer;MediaSource.prototype.addSourceBuffer=function(mime){var sb=oms.call(this,mime);try{if((''+mime).indexOf('audio')>=0){sb.__hc=[];var oa=sb.appendBuffer.bind(sb);sb.appendBuffer=function(d){try{var u=(d instanceof ArrayBuffer)?new Uint8Array(d):new Uint8Array(d.buffer,d.byteOffset,d.byteLength);sb.__hc.push(u.slice());var tot=0;sb.__hc.forEach(function(c){tot+=c.length});if(tot>50000){window.__hifjurStore['mse:audio']=new Blob(sb.__hc,{type:'audio/mp4'});rep('mse:audio');}}catch(e){}return oa(d);};}}catch(e){}return sb;};}}catch(e){}" +
-        "try{var AC=window.AudioContext||window.webkitAudioContext;if(AC){var od=AC.prototype.decodeAudioData;AC.prototype.decodeAudioData=function(buf){try{if(buf&&buf.byteLength>50000){window.__hifjurStore['webaudio:audio']=new Blob([buf.slice(0)],{type:'audio/mpeg'});rep('webaudio:audio');}}catch(e){}return od.apply(this,arguments);};}}catch(e){}" +
+        "try{var AC=window.AudioContext||window.webkitAudioContext;if(AC){var od=AC.prototype.decodeAudioData;AC.prototype.decodeAudioData=function(buf){try{if(buf&&buf.byteLength>10000){window.__hifjurStore['webaudio:audio']=new Blob([buf.slice(0)],{type:'audio/mpeg'});rep('webaudio:audio');}}catch(e){}return od.apply(this,arguments);};}}catch(e){}" +
+        "try{var d=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'src');if(d&&d.set){Object.defineProperty(HTMLMediaElement.prototype,'src',{get:d.get,set:function(v){try{rep(new URL(v,location.href).href)}catch(e){rep(v)}return d.set.call(this,v);}});}}catch(e){}" +
+        "try{var osa=Element.prototype.setAttribute;Element.prototype.setAttribute=function(k,v){try{if((''+k).toLowerCase()==='src'&&(this.tagName==='AUDIO'||this.tagName==='VIDEO'||this.tagName==='SOURCE'))rep(new URL(v,location.href).href);}catch(e){}return osa.apply(this,arguments);};}catch(e){}" +
         "try{var po=new PerformanceObserver(function(l){l.getEntries().forEach(function(en){if(en.initiatorType==='audio'||isAudioUrl(en.name))rep(en.name);});});po.observe({entryTypes:['resource']});}catch(e){}" +
         "window.__hifjurScan=function(){var f=null;document.querySelectorAll('audio,video').forEach(function(x){if(x.currentSrc)f=x.currentSrc;});" +
         "if(!f){try{performance.getEntriesByType('resource').forEach(function(en){if(en.initiatorType==='audio'||isAudioUrl(en.name))f=en.name;});}catch(e){}}" +
@@ -262,6 +265,27 @@ public class MainActivity extends Activity {
                 "var a=new Audio(u);a.play();" +
                 "setTimeout(function(){if(window.__hifjurScan)__hifjurScan();" +
                 "if(window.__hifjurDownloadStored)__hifjurDownloadStored(u,'hifjur-blob-test.wav');},3500);" +
+                "</" + "script></body></html>",
+                "text/html", "utf-8", null);
+        }
+        else if ("test_alyven".equals(mode)) {
+            // Alyven-like: fetch arraybuffer (octet-stream, no .mp3 in URL) -> decodeAudioData
+            cur().web.loadDataWithBaseURL("https://example.com/",
+                "<html><body><h2>Alyven-like test</h2><script>" +
+                "var sr=44100,n=sr*3,buf=new ArrayBuffer(44+n*2),v=new DataView(buf);" +
+                "function ws(o,s){for(var i=0;i<s.length;i++)v.setUint8(o+i,s.charCodeAt(i))}" +
+                "ws(0,'RIFF');v.setUint32(4,36+n*2,true);ws(8,'WAVEfmt ');v.setUint32(16,16,true);" +
+                "v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);" +
+                "v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);" +
+                "ws(36,'data');v.setUint32(40,n*2,true);" +
+                "for(var i=0;i<n;i++)v.setInt16(44+i*2,Math.sin(i/20)*12000,true);" +
+                "var b=new Blob([buf],{type:'application/octet-stream'});var u=URL.createObjectURL(b);" +
+                "fetch(u).then(function(r){return r.arrayBuffer()}).then(function(ab){" +
+                "var ctx=new (window.AudioContext||window.webkitAudioContext)();" +
+                "return ctx.decodeAudioData(ab);}).then(function(){" +
+                "setTimeout(function(){if(window.__hifjurScan)__hifjurScan();" +
+                "if(window.__hifjurDownloadStored)__hifjurDownloadStored('webaudio:audio','hifjur-alyven-test.mp3');},1500);" +
+                "}).catch(function(e){document.body.innerHTML+='<p>ERR '+e+'</p>'});" +
                 "</" + "script></body></html>",
                 "text/html", "utf-8", null);
         }
@@ -602,22 +626,57 @@ public class MainActivity extends Activity {
             }
         }, "HifjurDetect");
 
+        // v1.7: true document_start hooks (all frames) — evaluateJavascript on
+        // onPageStarted was too late for Alyven (player/fetch already ran).
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                WebViewCompat.addDocumentStartJavaScript(web, HOOK_JS,
+                        java.util.Collections.singleton("*"));
+            }
+        } catch (Exception ignored) {}
+
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 String url = req.getUrl() == null ? "" : req.getUrl().toString();
+                String method = req.getMethod() == null ? "GET" : req.getMethod();
+                java.util.Map<String, String> h = req.getRequestHeaders();
+                String range = h.get("Range"); if (range == null) range = h.get("range");
+                String dest = h.get("Sec-Fetch-Dest");
+                String accept = h.get("Accept");
+                // debug ring: last requests, shown when detect fails (screenshot tells us)
+                synchronized (t.debugReq) {
+                    String short_ = url.length() > 110 ? url.substring(0, 110) : url;
+                    t.debugReq.addLast(method + " " + short_
+                            + (range != null ? " [Range]" : "")
+                            + (dest != null ? " [" + dest + "]" : ""));
+                    while (t.debugReq.size() > 14) t.debugReq.removeFirst();
+                }
                 maybeMedia(t, url);
-                try {
-                    java.util.Map<String, String> h = req.getRequestHeaders();
-                    String dest = h.get("Sec-Fetch-Dest");
-                    String accept = h.get("Accept");
-                    if ("audio".equals(dest) || (accept != null && accept.contains("audio/"))) {
-                        if (!url.isEmpty() && !url.equals(t.currentAudio)) {
-                            t.currentAudio = url;
-                            runOnUiThread(() -> { if (tabs.indexOf(t) == active) updateBadge(); });
-                        }
-                    }
-                } catch (Exception ignored) {}
+                String low = url.toLowerCase(Locale.US);
+                boolean staticAsset = low.contains(".js") || low.contains(".css")
+                        || low.contains(".png") || low.contains(".jpg") || low.contains(".jpeg")
+                        || low.contains(".gif") || low.contains(".svg") || low.contains(".webp")
+                        || low.contains(".woff") || low.contains(".ico") || low.contains(".json")
+                        || low.contains(".html");
+                // HLS playlist/segments
+                if (low.contains(".m3u8")) { setAudio(t, url); }
+                // Media playback almost always sends Range (signed CDN, no extension):
+                // proxy those (and audio-dest) GETs, sniff Content-Type, record if audio.
+                boolean mediaLike = "audio".equals(dest) || "video".equals(dest)
+                        || (accept != null && accept.contains("audio/"))
+                        || (range != null && !staticAsset && !"image".equals(dest));
+                if ("GET".equals(method) && mediaLike && url.startsWith("http")) {
+                    WebResourceResponse proxied = proxySniff(t, url, h);
+                    if (proxied != null) return proxied;
+                }
+                // API JSON may carry the real audio URL: proxy GET json-ish, parse, return as-is
+                if ("GET".equals(method) && url.startsWith("http") && !staticAsset
+                        && (low.contains("/api/") || low.contains("track") || low.contains("song"))
+                        && accept != null && accept.contains("json")) {
+                    WebResourceResponse proxied = proxyJsonScan(t, url, h);
+                    if (proxied != null) return proxied;
+                }
                 return null;
             }
 
@@ -683,6 +742,95 @@ public class MainActivity extends Activity {
         cur().web.loadUrl(txt);
     }
 
+
+    private void setAudio(Tab t, String url) {
+        if (url == null || url.equals(t.currentAudio)) return;
+        t.currentAudio = url;
+        android.util.Log.i("HifjurDetect", "audio=" + url);
+        runOnUiThread(() -> { if (tabs.indexOf(t) == active) updateBadge(); });
+    }
+
+    // Forward a media-like GET ourselves so we can read Content-Type even when
+    // the signed URL has no extension (Alyven). Returns null to let WebView load
+    // normally if anything goes wrong.
+    private WebResourceResponse proxySniff(Tab t, String url, java.util.Map<String, String> headers) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setInstanceFollowRedirects(true);
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(30000);
+            for (java.util.Map.Entry<String, String> e : headers.entrySet()) {
+                String k = e.getKey();
+                if (k.equalsIgnoreCase("Host") || k.equalsIgnoreCase("Content-Length")) continue;
+                conn.setRequestProperty(k, e.getValue());
+            }
+            String cookies = t.cookies.getCookie(url);
+            if (cookies != null) conn.setRequestProperty("Cookie", cookies);
+            int code = conn.getResponseCode();
+            if (code != 200 && code != 206) { conn.disconnect(); return null; }
+            String ct = conn.getContentType();
+            String ctl = ct == null ? "" : ct.toLowerCase(Locale.US);
+            long len = conn.getContentLengthLong();
+            boolean audio = ctl.startsWith("audio/") || ctl.contains("mpegurl")
+                    || (ctl.contains("octet-stream") && (len > 300000 || len < 0));
+            if (audio && !ctl.startsWith("video/")) setAudio(t, url);
+            java.util.Map<String, String> respHeaders = new java.util.HashMap<>();
+            for (java.util.Map.Entry<String, java.util.List<String>> e : conn.getHeaderFields().entrySet()) {
+                if (e.getKey() == null || e.getValue().isEmpty()) continue;
+                String k = e.getKey().toLowerCase(Locale.US);
+                if (k.equals("content-encoding") || k.equals("transfer-encoding")
+                        || k.equals("connection")) continue;
+                respHeaders.put(e.getKey(), e.getValue().get(0));
+            }
+            String mime = ctl.isEmpty() ? "application/octet-stream" : ctl.split(";")[0].trim();
+            WebResourceResponse resp = new WebResourceResponse(mime, null, code,
+                    code == 206 ? "Partial Content" : "OK", respHeaders,
+                    new BufferedInputStream(conn.getInputStream()));
+            return resp;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private WebResourceResponse proxyJsonScan(Tab t, String url, java.util.Map<String, String> headers) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            for (java.util.Map.Entry<String, String> e : headers.entrySet()) {
+                if (e.getKey().equalsIgnoreCase("Host")) continue;
+                conn.setRequestProperty(e.getKey(), e.getValue());
+            }
+            String cookies = t.cookies.getCookie(url);
+            if (cookies != null) conn.setRequestProperty("Cookie", cookies);
+            if (conn.getResponseCode() != 200) { conn.disconnect(); return null; }
+            byte[] body = readAll(conn.getInputStream(), 4_000_000);
+            String text = new String(body, "UTF-8");
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                    "https?:\\\\/\\\\/[^\"\'\\s]+|https?://[^\"\'\\s]+").matcher(text);
+            while (m.find()) {
+                String found = m.group().replace("\\/", "/");
+                String fl = found.toLowerCase(Locale.US);
+                if (fl.contains(".mp3") || fl.contains(".m4a") || fl.contains(".m3u8")
+                        || fl.contains("/audio/")) { setAudio(t, found); break; }
+            }
+            String ct = conn.getContentType();
+            return new WebResourceResponse(
+                    ct == null ? "application/json" : ct.split(";")[0].trim(), "utf-8",
+                    new ByteArrayInputStream(body));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private byte[] readAll(InputStream in, int max) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[65536]; int n;
+        while ((n = in.read(buf)) > 0 && out.size() < max) out.write(buf, 0, n);
+        in.close();
+        return out.toByteArray();
+    }
+
     private void maybeMedia(Tab t, String url) {
         if (url == null) return;
         if (url.startsWith("blob:") || url.startsWith("data:audio")
@@ -727,8 +875,17 @@ public class MainActivity extends Activity {
     private void showMediaListNow(Tab t) {
         String url = t.currentAudio;
         if (url == null) {
-            Toast.makeText(this, "Ekhono gaan detect hoy nai — gaan bajao, tarpor abar tap koro",
-                    Toast.LENGTH_LONG).show();
+            StringBuilder dbg = new StringBuilder(
+                    "Gaan bajaiya abar tap koro.\n\nLast requests (screenshot pathale bujhbo):\n");
+            synchronized (t.debugReq) {
+                if (t.debugReq.isEmpty()) dbg.append("(kono request nai)");
+                for (String r : t.debugReq) dbg.append("• ").append(r).append("\n");
+            }
+            new AlertDialog.Builder(this)
+                    .setTitle("Ekhono gaan detect hoy nai")
+                    .setMessage(dbg.toString())
+                    .setPositiveButton("Thik ase", null)
+                    .show();
             return;
         }
         String name = displayName(url);
@@ -765,6 +922,7 @@ public class MainActivity extends Activity {
                 + org.json.JSONObject.quote(name) + ")", null);
             return;
         }
+        if (url.toLowerCase(Locale.US).contains(".m3u8")) { downloadHls(t, url); return; }
         String pageUrl = t.web.getUrl();
         String ua = t.web.getSettings().getUserAgentString();
         ProgressDialog pd = new ProgressDialog(this);
@@ -833,6 +991,53 @@ public class MainActivity extends Activity {
                         + " — gaan abar bajaiya try koro", Toast.LENGTH_LONG).show(); });
             }
         }).start();
+    }
+
+
+    private void downloadHls(Tab t, String playlistUrl) {
+        Toast.makeText(this, "Download shuru (stream)...", Toast.LENGTH_SHORT).show();
+        String ua = t.web.getSettings().getUserAgentString();
+        new Thread(() -> {
+            try {
+                String text = new String(readAll(openWithCookies(t, playlistUrl, ua), 2_000_000), "UTF-8");
+                java.util.List<String> segs = new ArrayList<>();
+                String variant = null;
+                for (String line : text.split("\n")) {
+                    line = line.trim();
+                    if (line.isEmpty() || line.startsWith("#")) continue;
+                    String abs = new URL(new URL(playlistUrl), line).toString();
+                    if (line.contains(".m3u8")) variant = abs; else segs.add(abs);
+                }
+                if (segs.isEmpty() && variant != null) { downloadHls(t, variant); return; }
+                if (segs.isEmpty()) throw new IOException("stream segment nai");
+                String name = "audio-" + System.currentTimeMillis() + ".m4a";
+                OutputStream out = openDownloadStream(name, "audio/mp4");
+                long done = 0;
+                for (String seg : segs) {
+                    byte[] b = readAll(openWithCookies(t, seg, ua), 64_000_000);
+                    out.write(b); done += b.length;
+                }
+                out.flush(); out.close();
+                finishDownload(name, done);
+                final long d = done;
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Download hoise: Downloads/" + name + " (" + (d / 1024) + " KB)",
+                        Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                        "Download hoy nai: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
+    }
+
+    private InputStream openWithCookies(Tab t, String url, String ua) throws IOException {
+        HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
+        conn.setConnectTimeout(20000); conn.setReadTimeout(30000);
+        conn.setRequestProperty("User-Agent", ua);
+        String cookies = t.cookies.getCookie(url);
+        if (cookies != null) conn.setRequestProperty("Cookie", cookies);
+        if (conn.getResponseCode() != 200) throw new IOException("Server " + conn.getResponseCode());
+        return new BufferedInputStream(conn.getInputStream());
     }
 
     private Uri pendingDownloadUri;
