@@ -16,6 +16,7 @@ import android.view.KeyEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
 import android.webkit.DownloadListener;
 import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
@@ -32,8 +33,6 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.ArrayList;
-import java.util.LinkedHashSet;
 import java.util.Locale;
 
 public class MainActivity extends Activity {
@@ -41,12 +40,11 @@ public class MainActivity extends Activity {
     private EditText address;
     private Button detectBtn;
     private ProgressBar progress;
-    private final LinkedHashSet<String> media = new LinkedHashSet<>();
+    private volatile String currentAudio = null;
     private ValueCallback<Uri[]> fileCallback;
     private static final int FILE_REQ = 1001;
 
-    private static final String[] EXT = {".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac",
-            ".mp4", ".webm", ".mkv", ".mov", ".m3u8"};
+    private static final String[] EXT = {".mp3", ".m4a", ".wav", ".ogg", ".aac", ".flac"};
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -158,6 +156,11 @@ public class MainActivity extends Activity {
             }
         });
 
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void onAudio(String url) { maybeMedia(url); }
+        }, "HifjurDetect");
+
         web.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
@@ -175,6 +178,8 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap fav) {
+                currentAudio = null;
+                runOnUiThread(() -> updateBadge());
                 address.setText(url);
             }
 
@@ -182,6 +187,11 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView view, String url) {
                 address.setText(url);
                 CookieManager.getInstance().flush();
+                view.evaluateJavascript(
+                    "(function(){if(window.__hifjurHook)return;window.__hifjurHook=1;" +
+                    "document.addEventListener('play',function(e){var t=e.target;" +
+                    "if(t&&t.tagName==='AUDIO'&&t.currentSrc&&window.HifjurDetect)" +
+                    "HifjurDetect.onAudio(t.currentSrc);},true);})();", null);
             }
         });
 
@@ -233,7 +243,7 @@ public class MainActivity extends Activity {
         } else if (!t.startsWith("http://") && !t.startsWith("https://")) {
             t = "https://" + t;
         }
-        media.clear();
+        currentAudio = null;
         updateBadge();
         web.loadUrl(t);
     }
@@ -245,31 +255,31 @@ public class MainActivity extends Activity {
         String path = q >= 0 ? low.substring(0, q) : low;
         for (String e : EXT) {
             if (path.endsWith(e)) {
-                if (media.add(url)) runOnUiThread(this::updateBadge);
+                if (!url.equals(currentAudio)) {
+                    currentAudio = url;
+                    runOnUiThread(this::updateBadge);
+                }
                 return;
             }
         }
     }
 
     private void updateBadge() {
-        detectBtn.setText(media.isEmpty() ? "⬇" : "⬇\n" + media.size());
-        detectBtn.setTextSize(media.isEmpty() ? 26 : 15);
+        detectBtn.setText(currentAudio == null ? "⬇" : "⬇\n1");
+        detectBtn.setTextSize(currentAudio == null ? 26 : 15);
     }
 
     private void showMediaList() {
-        if (media.isEmpty()) {
-            Toast.makeText(this, "Ekhono gaan/video detect hoy nai — gaan bajao, tarpor abar tap koro",
+        String url = currentAudio;
+        if (url == null) {
+            Toast.makeText(this, "Ekhono gaan detect hoy nai — gaan bajao, tarpor abar tap koro",
                     Toast.LENGTH_LONG).show();
             return;
         }
-        ArrayList<String> list = new ArrayList<>(media);
-        String[] names = new String[list.size()];
-        for (int i = 0; i < list.size(); i++) {
-            names[i] = URLUtil.guessFileName(list.get(i), null, null);
-        }
+        String name = URLUtil.guessFileName(url, null, null);
         new AlertDialog.Builder(this)
-                .setTitle("Video download (" + list.size() + ")")
-                .setItems(names, (d, which) -> download(list.get(which), null))
+                .setTitle("Audio download (1)")
+                .setItems(new String[]{name}, (d, which) -> download(url, null))
                 .setNegativeButton("Bondho", null)
                 .show();
     }
