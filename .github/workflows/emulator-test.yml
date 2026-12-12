@@ -42,7 +42,9 @@ jobs:
             adb exec-out screencap -p > screenshot.png
             # Upload chooser test: file input must open system picker
             adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode test_upload
-            sleep 6
+            sleep 4
+            adb shell input tap 60 375
+            sleep 4
             adb shell dumpsys activity activities | grep -i -E "documentsui|filepicker|chooser|detectbrowser" | head -20
             adb exec-out screencap -p > screenshot-upload.png
             adb shell input keyevent 4
