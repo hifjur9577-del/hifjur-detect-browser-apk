@@ -574,7 +574,7 @@ public class MainActivity extends Activity {
                 try {
                     if (chunkOut == null || !name.equals(chunkName)) {
                         chunkName = name; chunkBytes = 0;
-                        chunkOut = openDownloadStream(name, "audio/mpeg");
+                        chunkOut = openDownloadStream(name, name.endsWith(".wav") ? "audio/wav" : name.endsWith(".m4a") ? "audio/mp4" : name.endsWith(".ogg") ? "audio/ogg" : "audio/mpeg");
                     }
                     byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
                     chunkOut.write(bytes); chunkBytes += bytes.length;
