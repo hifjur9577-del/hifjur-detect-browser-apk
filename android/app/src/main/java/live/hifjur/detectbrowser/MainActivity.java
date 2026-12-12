@@ -709,9 +709,10 @@ public class MainActivity extends Activity {
                 }
                 in.close(); out.flush(); out.close();
                 finishDownload(fname, done);
+                final long doneBytes = done;
                 runOnUiThread(() -> { pd.dismiss();
                     Toast.makeText(this, "Download hoise: Downloads/" + fname
-                        + " (" + (done / 1024) + " KB)", Toast.LENGTH_LONG).show(); });
+                        + " (" + (doneBytes / 1024) + " KB)", Toast.LENGTH_LONG).show(); });
             } catch (Exception e) {
                 runOnUiThread(() -> { pd.dismiss();
                     Toast.makeText(this, "Download hoy nai: " + e.getMessage()
