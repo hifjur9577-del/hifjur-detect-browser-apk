@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="new_clone"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="＋ Clone Browser"
+        android:shortcutLongLabel="Notun Clone Browser tab (alada account)">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="live.hifjur.detectbrowser"
+            android:targetClass="live.hifjur.detectbrowser.MainActivity">
+            <extra android:name="mode" android:value="clone" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="new_incognito"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="🕶 Incognito"
+        android:shortcutLongLabel="Notun Incognito tab (bondho korle muche jabe)">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="live.hifjur.detectbrowser"
+            android:targetClass="live.hifjur.detectbrowser.MainActivity">
+            <extra android:name="mode" android:value="incognito" />
+        </intent>
+        <categories android:name="android.shortcut.conversation" />
+    </shortcut>
+</shortcuts>
