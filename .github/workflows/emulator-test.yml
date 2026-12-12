@@ -53,6 +53,10 @@ jobs:
             adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode clone
             sleep 6
             adb exec-out screencap -p > screenshot-clone.png
+            adb shell am start -n live.hifjur.detectbrowser/.MainActivity --es mode test_download
+            sleep 25
+            adb shell ls -la /sdcard/Download/ | grep -i -E "soundhelix|mp3" || echo "NO_DOWNLOAD_FOUND"
+            adb exec-out screencap -p > screenshot-download.png
             ls -la screenshot*.png
       - uses: actions/upload-artifact@v4
         with:
@@ -61,4 +65,5 @@ jobs:
             screenshot.png
             screenshot-upload.png
             screenshot-clone.png
+            screenshot-download.png
           if-no-files-found: warn

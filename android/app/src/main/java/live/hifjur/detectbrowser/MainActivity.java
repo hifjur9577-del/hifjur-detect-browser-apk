@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.ActivityManager;
 import android.app.DownloadManager;
+import android.app.ProgressDialog;
+import android.content.ContentValues;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.graphics.BitmapFactory;
 import android.content.Context;
 import android.content.Intent;
@@ -47,6 +51,9 @@ import androidx.webkit.ProfileStore;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
+import java.io.*;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayList;
 import java.util.Locale;
 
@@ -82,6 +89,10 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         multiProfile = WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE);
+        if (Build.VERSION.SDK_INT >= 33) {
+            try { requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 2001); }
+            catch (Exception ignored) {}
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -200,6 +211,9 @@ public class MainActivity extends Activity {
                 "text/html", "utf-8", null);
             cur().web.postDelayed(() -> cur().web.evaluateJavascript(
                 "document.getElementById('f').click()", null), 1500);
+        }
+        else if ("test_download".equals(mode)) {
+            download(cur(), "https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3", "audio/mpeg");
         }
         else if ("clone".equals(mode)) createCloneShortcut();
         else if ("incognito".equals(mode)) newCloneTab(true);
@@ -502,6 +516,13 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Object() {
             @JavascriptInterface
             public void onAudio(String url) { maybeMedia(t, url); }
+            @JavascriptInterface
+            public void onBlobData(String name, String dataUrl) { saveDataUrl(name, dataUrl); }
+            @JavascriptInterface
+            public void onBlobError(String msg) {
+                runOnUiThread(() -> Toast.makeText(MainActivity.this,
+                    "Download hoy nai: " + msg, Toast.LENGTH_LONG).show());
+            }
         }, "HifjurDetect");
 
         web.setWebViewClient(new WebViewClient() {
@@ -573,6 +594,11 @@ public class MainActivity extends Activity {
 
     private void maybeMedia(Tab t, String url) {
         if (url == null) return;
+        if (url.startsWith("blob:") || url.startsWith("data:audio")) {
+            t.currentAudio = url;
+            runOnUiThread(() -> { if (tabs.indexOf(t) == active) updateBadge(); });
+            return;
+        }
         String low = url.toLowerCase(Locale.US);
         int q = low.indexOf('?');
         String path = q >= 0 ? low.substring(0, q) : low;
@@ -610,22 +636,137 @@ public class MainActivity extends Activity {
     }
 
     private void download(Tab t, String url, String mime) {
-        try {
-            String name = URLUtil.guessFileName(url, null, mime);
-            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-            req.setTitle(name);
-            req.setDescription("Hifjur Detect Browser");
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            String cookies = t.cookies.getCookie(url);
-            if (cookies != null) req.addRequestHeader("Cookie", cookies);
-            req.addRequestHeader("User-Agent", t.web.getSettings().getUserAgentString());
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name);
-            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-            dm.enqueue(req);
-            Toast.makeText(this, "Download shuru: " + name, Toast.LENGTH_LONG).show();
-        } catch (Exception e) {
-            Toast.makeText(this, "Download hoy nai: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        // v1.5: in-app downloader. DownloadManager silently failed on Yinso/CDN
+        // (no Referer, signed-URL/redirect + notification issues) — fetch ourselves
+        // with the tab's cookies/UA/Referer, show progress, save to Downloads.
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
+            String name = "audio-" + System.currentTimeMillis() + ".mp3";
+            if (url.startsWith("data:")) { saveDataUrl(name, url); return; }
+            Toast.makeText(this, "Download shuru...", Toast.LENGTH_SHORT).show();
+            t.web.evaluateJavascript(
+                "(function(){fetch(" + org.json.JSONObject.quote(url) + ")" +
+                ".then(r=>r.blob()).then(b=>{var fr=new FileReader();" +
+                "fr.onload=function(){HifjurDetect.onBlobData('" + name + "',fr.result)};" +
+                "fr.onerror=function(){HifjurDetect.onBlobError('blob read fail')};" +
+                "fr.readAsDataURL(b)}).catch(e=>HifjurDetect.onBlobError(''+e))})();", null);
+            return;
         }
+        String pageUrl = t.web.getUrl();
+        String ua = t.web.getSettings().getUserAgentString();
+        ProgressDialog pd = new ProgressDialog(this);
+        pd.setTitle("Download hoitese");
+        pd.setMessage(URLUtil.guessFileName(url, null, mime));
+        pd.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);
+        pd.setMax(100);
+        pd.setCancelable(true);
+        pd.show();
+        final boolean[] cancelled = {false};
+        pd.setOnCancelListener(d -> cancelled[0] = true);
+        new Thread(() -> {
+            try {
+                String cur = url;
+                HttpURLConnection conn = null;
+                for (int hop = 0; hop < 6; hop++) {
+                    conn = (HttpURLConnection) new URL(cur).openConnection();
+                    conn.setInstanceFollowRedirects(false);
+                    conn.setConnectTimeout(20000);
+                    conn.setReadTimeout(30000);
+                    conn.setRequestProperty("User-Agent", ua);
+                    conn.setRequestProperty("Accept", "*/*");
+                    conn.setRequestProperty("Accept-Encoding", "identity");
+                    if (pageUrl != null) conn.setRequestProperty("Referer", pageUrl);
+                    String cookies = t.cookies.getCookie(cur);
+                    if (cookies != null) conn.setRequestProperty("Cookie", cookies);
+                    int code = conn.getResponseCode();
+                    if (code >= 300 && code < 400) {
+                        String loc = conn.getHeaderField("Location");
+                        if (loc == null) break;
+                        cur = new URL(new URL(cur), loc).toString();
+                        conn.disconnect();
+                        continue;
+                    }
+                    if (code != 200) throw new IOException("Server " + code + " dilo");
+                    break;
+                }
+                String name = URLUtil.guessFileName(cur,
+                        conn.getHeaderField("Content-Disposition"), mime);
+                if (name == null || !name.contains(".")) name = "audio-" + System.currentTimeMillis() + ".mp3";
+                final String fname = name;
+                runOnUiThread(() -> pd.setMessage(fname));
+                long total = conn.getContentLengthLong();
+                OutputStream out = openDownloadStream(fname, mime);
+                InputStream in = new BufferedInputStream(conn.getInputStream());
+                byte[] buf = new byte[65536];
+                long done = 0; int n;
+                while ((n = in.read(buf)) > 0) {
+                    if (cancelled[0]) { in.close(); out.close(); throw new IOException("cancel"); }
+                    out.write(buf, 0, n);
+                    done += n;
+                    if (total > 0) {
+                        int pct = (int) (done * 100 / total);
+                        runOnUiThread(() -> pd.setProgress(pct));
+                    }
+                }
+                in.close(); out.flush(); out.close();
+                finishDownload(fname, done);
+                runOnUiThread(() -> { pd.dismiss();
+                    Toast.makeText(this, "Download hoise: Downloads/" + fname
+                        + " (" + (done / 1024) + " KB)", Toast.LENGTH_LONG).show(); });
+            } catch (Exception e) {
+                runOnUiThread(() -> { pd.dismiss();
+                    Toast.makeText(this, "Download hoy nai: " + e.getMessage()
+                        + " — gaan abar bajaiya try koro", Toast.LENGTH_LONG).show(); });
+            }
+        }).start();
+    }
+
+    private Uri pendingDownloadUri;
+    private OutputStream openDownloadStream(String name, String mime) throws IOException {
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.Downloads.DISPLAY_NAME, name);
+            cv.put(MediaStore.Downloads.MIME_TYPE, mime != null ? mime : "audio/mpeg");
+            cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            cv.put(MediaStore.Downloads.IS_PENDING, 1);
+            pendingDownloadUri = getContentResolver()
+                    .insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+            if (pendingDownloadUri == null) throw new IOException("Downloads khula jay nai");
+            OutputStream out = getContentResolver().openOutputStream(pendingDownloadUri);
+            if (out == null) throw new IOException("Downloads lekha jay nai");
+            return out;
+        }
+        File dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        if (!dir.exists()) dir.mkdirs();
+        return new FileOutputStream(new File(dir, name));
+    }
+
+    private void finishDownload(String name, long bytes) {
+        if (Build.VERSION.SDK_INT >= 29 && pendingDownloadUri != null) {
+            ContentValues cv = new ContentValues();
+            cv.put(MediaStore.Downloads.IS_PENDING, 0);
+            try { getContentResolver().update(pendingDownloadUri, cv, null, null); }
+            catch (Exception ignored) {}
+            pendingDownloadUri = null;
+        }
+    }
+
+    private void saveDataUrl(String name, String dataUrl) {
+        new Thread(() -> {
+            try {
+                int comma = dataUrl.indexOf(',');
+                String b64 = comma >= 0 ? dataUrl.substring(comma + 1) : dataUrl;
+                byte[] bytes = Base64.decode(b64, Base64.DEFAULT);
+                OutputStream out = openDownloadStream(name, "audio/mpeg");
+                out.write(bytes); out.flush(); out.close();
+                finishDownload(name, bytes.length);
+                runOnUiThread(() -> Toast.makeText(this,
+                    "Download hoise: Downloads/" + name + " (" + (bytes.length / 1024) + " KB)",
+                    Toast.LENGTH_LONG).show());
+            } catch (Exception e) {
+                runOnUiThread(() -> Toast.makeText(this,
+                    "Download hoy nai: " + e.getMessage(), Toast.LENGTH_LONG).show());
+            }
+        }).start();
     }
 
     @Override
